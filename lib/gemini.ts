@@ -14,7 +14,7 @@ Informacje o firmie:
 `;
 
 const REQUEST_TIMEOUT_MS = 20_000;
-const MAX_OUTPUT_TOKENS = 600;
+const MAX_OUTPUT_TOKENS = 2048;
 
 export async function askGemini(
   history: ChatMessage[],
@@ -54,7 +54,8 @@ export async function askGemini(
             temperature: 0.4,
             maxOutputTokens: MAX_OUTPUT_TOKENS,
             thinkingConfig: {
-              thinkingBudget: 0,
+              // Gemini 3.x nie przyjmuje juz thinkingBudget - tylko thinkingLevel.
+              thinkingLevel: "low",
             },
           },
         }),
@@ -62,17 +63,39 @@ export async function askGemini(
     );
 
     if (!res.ok) {
-      // Logujemy sam status - tresc bledu Google potrafi zawierac fragmenty zadania.
-      console.error(`Gemini API zwrocilo status ${res.status}`);
+      // Logujemy status oraz pola error.status/error.message od Google.
+      // Nie logujemy calego body - moze zawierac fragmenty zadania.
+      const detail = (await res.json().catch(() => null)) as {
+        error?: { status?: string; message?: string };
+      } | null;
+
+      console.error(
+        `Gemini API ${res.status} ${detail?.error?.status ?? "?"}: ${
+          detail?.error?.message ?? "brak szczegolow"
+        }`,
+      );
       return null;
     }
 
     const data = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      candidates?: {
+        finishReason?: string;
+        content?: { parts?: { text?: string }[] };
+      }[];
     };
 
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    return text?.trim() ?? null;
+
+    if (!text) {
+      console.error(
+        `Gemini API: pusta odpowiedz, finishReason=${
+          data.candidates?.[0]?.finishReason ?? "?"
+        }`,
+      );
+      return null;
+    }
+
+    return text.trim();
   } catch (error) {
     const reason =
       error instanceof Error && error.name === "AbortError"
