@@ -13,7 +13,10 @@ Jeśli nie znasz odpowiedzi na pytanie dotyczące konkretnej oferty lub wyceny, 
 Informacje o firmie:
 `;
 
-const REQUEST_TIMEOUT_MS = 20_000;
+// Musi byc krotszy niz maxDuration w src/app/api/chat/route.ts (60 s), zeby
+// to nasz timeout konczyl zapytanie, a nie Vercel. Najgorszy przypadek przy
+// ponowieniu: 25 + 1 + 25 = 51 s.
+const REQUEST_TIMEOUT_MS = 25_000;
 const MAX_OUTPUT_TOKENS = 600;
 const MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 1_000;
