@@ -12,6 +12,12 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Domyslny limit funkcji na Vercelu (15 s) byl krotszy niz REQUEST_TIMEOUT_MS
+// w lib/gemini.ts, wiec Vercel ubijal funkcje przed naszym timeoutem i zwracal
+// surowe 504 FUNCTION_INVOCATION_TIMEOUT zamiast komunikatu zastepczego.
+// 60 s miesci sie w limicie planu Hobby i Pro.
+export const maxDuration = 60;
+
 const MAX_BODY_BYTES = 20_000;
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 1_500;
