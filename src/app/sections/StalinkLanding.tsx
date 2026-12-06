@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type ChangeEvent,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { Space_Grotesk, Space_Mono } from "next/font/google";
 
@@ -37,37 +38,70 @@ const EMAIL = "seweryn.stalinger@stalink.pl";
 const PHONE_HREF = "tel:+48531087939";
 const PHONE_LABEL = "+48 531 087 939";
 
-const GLOBAL_CSS = `
-  #stalink-root { scroll-behavior: smooth; }
-  #stalink-root ::selection { background: rgba(34,211,238,.25); color:#fff; }
-  #stalink-root [data-reveal] { opacity:0; transform:translateY(34px); will-change:opacity,transform; }
-  #stalink-root [data-section] { scroll-margin-top: 90px; }
-  @keyframes stl-floaty { 0%,100%{ transform:translateY(0); } 50%{ transform:translateY(-32px); } }
-  @keyframes stl-pulseDot { 0%,100%{ opacity:.4; } 50%{ opacity:1; } }
-  @keyframes stl-marquee { from { transform:translateX(0); } to { transform:translateX(-50%); } }
-  @keyframes stl-bobArrow { 0%,100%{ transform:translateY(0); opacity:.5;} 50%{ transform:translateY(8px); opacity:1; } }
-  @keyframes stl-shimmer { to { background-position:200% center; } }
-  @media (max-width:760px){
-    #stalink-root .stl-grid-2 { grid-template-columns:1fr!important; }
-    #stalink-root .stl-grid-3 { grid-template-columns:1fr!important; }
-    #stalink-root .stl-grid-4 { grid-template-columns:repeat(2,1fr)!important; }
-    #stalink-root .stl-grid-6 { grid-template-columns:1fr!important; }
-    #stalink-root .stl-span-3,#stalink-root .stl-span-2 { grid-column:auto!important; }
-    #stalink-root .stl-nav-links { display:none!important; }
-    #stalink-root .stl-sidedots { display:none!important; }
-    #stalink-root .stl-process-line { display:none!important; }
-  }
-`;
-
 type ContactState = {
   name: string;
   email: string;
   message: string;
 };
 
+type FieldErrors = Partial<Record<keyof ContactState, string>>;
+
+/** Sekcje strony w kolejnosci wystepowania - zrodlo dla menu i kropek. */
+const SECTIONS = [
+  { id: "top", label: "Start" },
+  { id: "oferta", label: "Oferta" },
+  { id: "automatyzacja", label: "Automatyzacja AI" },
+  { id: "projekty", label: "Projekty" },
+  { id: "proces", label: "Proces" },
+  { id: "kontakt", label: "Kontakt" },
+] as const;
+
+/** Linki menu glownego (bez sekcji "Start" i "Kontakt" - te maja wlasne CTA). */
+const NAV_LINKS = [
+  { href: "#oferta", label: "Oferta" },
+  { href: "#automatyzacja", label: "Automatyzacja AI" },
+  { href: "#projekty", label: "Projekty" },
+  { href: "#proces", label: "Proces" },
+] as const;
+
+/** Zakladki sekcji "Automatyzacja AI" (wzorzec WAI-ARIA tablist). */
+const AUTOMATION_TABS = [
+  {
+    num: "01",
+    title: "Chatbot AI 24/7",
+    desc: "Natychmiastowe odpowiedzi i zbieranie leadow",
+  },
+  {
+    num: "02",
+    title: "Rezerwacje online",
+    desc: "Integracja z Booksy i przypomnienia",
+  },
+  {
+    num: "03",
+    title: "Opinie Google",
+    desc: "Automatyczne zbieranie ocen i SEO",
+  },
+] as const;
+
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export default function StalinkLanding() {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = useState(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Menu mobilne - zamiennik ukrywanego menu poziomego (WCAG 1.4.4, 1.4.10).
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuToggleRef = useRef<HTMLButtonElement | null>(null);
+
+  // Pasek technologii da sie zatrzymac (WCAG 2.2.2).
+  const [marqueePaused, setMarqueePaused] = useState(false);
+
+  // Aktywna sekcja - dla aria-current w nawigacji kropkowej (WCAG 1.4.1, 4.1.2).
+  const [activeSection, setActiveSection] = useState<string>("top");
+  const activeSectionRef = useRef<string>("top");
 
   const [form, setForm] = useState<ContactState>({
     name: "",
@@ -77,11 +111,15 @@ export default function StalinkLanding() {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const statusRef = useRef<HTMLDivElement | null>(null);
 
   // Hide reveal elements before paint to avoid a flash of fully-shown content.
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
+    // WCAG 2.2.2 - przy "ogranicz animacje" tresc jest od razu widoczna.
+    if (prefersReducedMotion()) return;
     root.querySelectorAll<HTMLElement>("[data-reveal]").forEach((el) => {
       el.style.opacity = "0";
       el.style.transform = "translateY(34px)";
@@ -98,10 +136,14 @@ export default function StalinkLanding() {
     const q = (sel: string) =>
       Array.from(root.querySelectorAll<HTMLElement>(sel));
 
+    const reduceMotion = prefersReducedMotion();
+
     // ---- Particles ----
     (() => {
       const c = document.getElementById("hero-canvas") as HTMLCanvasElement | null;
       if (!c) return;
+      // WCAG 2.2.2 - zadnej nieskonczonej animacji przy "ogranicz animacje".
+      if (reduceMotion) return;
       const ctx = c.getContext("2d");
       if (!ctx) return;
       const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -181,6 +223,13 @@ export default function StalinkLanding() {
       const nav = document.getElementById("main-nav");
       const revealEls = q("[data-reveal]") as HTMLElement[];
       revealEls.forEach((el) => {
+        if (reduceMotion) {
+          el.style.opacity = "1";
+          el.style.transform = "none";
+          el.style.willChange = "auto";
+          (el as MarkedElement)._revealed = true;
+          return;
+        }
         el.style.opacity = "0";
         el.style.transform = "translateY(34px)";
         el.style.willChange = "opacity,transform";
@@ -189,9 +238,14 @@ export default function StalinkLanding() {
       const counterEls = q("[data-count]") as HTMLElement[];
       counterEls.forEach((el) => ((el as MarkedElement)._counted = false));
       const sections = q("[data-section]");
-      const dots = q("[data-dot]");
 
       const tweenReveal = (el: HTMLElement) => {
+        if (reduceMotion) {
+          el.style.opacity = "1";
+          el.style.transform = "none";
+          el.style.willChange = "auto";
+          return;
+        }
         const delay = parseFloat(el.getAttribute("data-reveal") || "0");
         const dur = 780;
         setTimeout(() => {
@@ -216,6 +270,10 @@ export default function StalinkLanding() {
         const suffix = el.getAttribute("data-suffix") || "";
         const prefix = el.getAttribute("data-prefix") || "";
         const dec = target % 1 !== 0 ? 1 : 0;
+        if (reduceMotion) {
+          el.textContent = prefix + target.toFixed(dec) + suffix;
+          return;
+        }
         const dur = 1700,
           start = performance.now();
         const step = (t: number) => {
@@ -235,11 +293,11 @@ export default function StalinkLanding() {
           if (st > 40) {
             nav.style.background = "rgba(7,8,16,0.82)";
             nav.style.borderColor = "rgba(120,200,230,0.12)";
-            nav.style.height = "64px";
+            nav.style.minHeight = "64px";
           } else {
             nav.style.background = "rgba(7,8,16,0)";
             nav.style.borderColor = "rgba(120,200,230,0)";
-            nav.style.height = "84px";
+            nav.style.minHeight = "84px";
           }
         }
         let active: string | null = null;
@@ -248,13 +306,12 @@ export default function StalinkLanding() {
           if (r.top <= innerHeight * 0.42 && r.bottom >= innerHeight * 0.42)
             active = sec.id;
         });
-        if (active)
-          dots.forEach((d) => {
-            const on = d.getAttribute("data-dot") === active;
-            d.style.background = on ? "#22d3ee" : "rgba(255,255,255,0.25)";
-            d.style.transform = on ? "scale(1.7)" : "scale(1)";
-            d.style.boxShadow = on ? "0 0 10px rgba(34,211,238,.8)" : "none";
-          });
+        // Stan trzymamy w Reakcie, zeby kropki mialy aria-current,
+        // a setState wolamy tylko przy faktycznej zmianie sekcji.
+        if (active && activeSectionRef.current !== active) {
+          activeSectionRef.current = active;
+          setActiveSection(active);
+        }
         revealEls.forEach((el) => {
           if (!(el as MarkedElement)._revealed) {
             const r = el.getBoundingClientRect();
@@ -285,6 +342,7 @@ export default function StalinkLanding() {
     })();
 
     // ---- Magnetic ----
+    if (!reduceMotion)
     q("[data-magnetic]").forEach((el) => {
       const m = (e: MouseEvent) => {
         const r = el.getBoundingClientRect();
@@ -301,6 +359,7 @@ export default function StalinkLanding() {
     });
 
     // ---- Tilt ----
+    if (!reduceMotion)
     q("[data-tilt]").forEach((el) => {
       const m = (e: MouseEvent) => {
         const r = el.getBoundingClientRect();
@@ -322,7 +381,7 @@ export default function StalinkLanding() {
     // ---- Parallax ----
     (() => {
       const layers = q("[data-parallax]");
-      if (!layers.length) return;
+      if (!layers.length || reduceMotion) return;
       const mm = (e: MouseEvent) => {
         const x = e.clientX / innerWidth - 0.5;
         const y = e.clientY / innerHeight - 0.5;
@@ -347,11 +406,54 @@ export default function StalinkLanding() {
     };
   }, []);
 
+  // Escape zamyka menu mobilne i oddaje fokus przyciskowi (WCAG 2.4.3).
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuToggleRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
+  // Menu mobilne zamyka sie, gdy okno robi sie szerokie i wraca menu poziome.
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 761px)");
+    const onChange = () => {
+      if (mq.matches) setMenuOpen(false);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  /** Strzalki / Home / End miedzy zakladkami - wzorzec WAI-ARIA tablist. */
+  const handleTabKeyDown = (e: ReactKeyboardEvent, index: number) => {
+    const last = AUTOMATION_TABS.length - 1;
+    let next: number | null = null;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") next = index === last ? 0 : index + 1;
+    else if (e.key === "ArrowUp" || e.key === "ArrowLeft") next = index === 0 ? last : index - 1;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = last;
+    if (next === null) return;
+    e.preventDefault();
+    setActiveTab(next);
+    tabRefs.current[next]?.focus();
+  };
+
   const handleChange = (
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    // Komunikat bledu znika, gdy uzytkownik poprawia pole.
+    setFieldErrors((prev) =>
+      prev[name as keyof ContactState]
+        ? { ...prev, [name]: undefined }
+        : prev
+    );
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -359,10 +461,37 @@ export default function StalinkLanding() {
     const name = form.name.trim();
     const email = form.email.trim();
     const message = form.message.trim();
-    if (name.length < 2) return setError("Podaj imię (min. 2 znaki).");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-      return setError("Podaj poprawny adres e-mail.");
-    if (message.length < 5) return setError("Wiadomość jest zbyt krótka.");
+
+    // WCAG 3.3.1 Identyfikacja bledow / 3.3.3 Sugestie bledow - kazdy blad
+    // opisuje konkretne pole i podpowiada, jak go poprawic.
+    const errors: FieldErrors = {};
+    if (name.length < 2)
+      errors.name = "Podaj imię — co najmniej 2 znaki, np. Anna.";
+    if (!email)
+      errors.email = "Podaj adres e-mail, na który mam odpowiedzieć.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      errors.email =
+        "Adres e-mail musi zawierać znak @ i domenę, np. anna@firma.pl.";
+    if (message.length < 5)
+      errors.message =
+        "Opisz krótko, czego potrzebujesz — co najmniej 5 znaków.";
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setError(
+        `Formularz nie został wysłany. Popraw ${Object.keys(errors).length === 1 ? "1 pole" : `${Object.keys(errors).length} pola`} i spróbuj ponownie.`
+      );
+      // Fokus na pierwszym polu z bledem.
+      const first = (["name", "email", "message"] as const).find(
+        (k) => errors[k]
+      );
+      if (first) {
+        document.getElementById(`contact-${first}`)?.focus();
+      }
+      return;
+    }
+
+    setFieldErrors({});
     setError(null);
     setLoading(true);
     try {
@@ -393,17 +522,21 @@ export default function StalinkLanding() {
     cursor: "pointer",
     background: activeTab === i ? "rgba(34,211,238,.08)" : "transparent",
     border: `1px solid ${
-      activeTab === i ? "rgba(34,211,238,.35)" : "rgba(255,255,255,.08)"
+      activeTab === i ? "rgba(34,211,238,.6)" : "rgba(255,255,255,.35)"
     }`,
+    // WCAG 1.4.1 Uzycie koloru - wybrana zakladka ma takze grubszy pasek
+    // z lewej strony, wiec stan nie jest przekazany wylacznie kolorem.
+    borderLeftWidth: activeTab === i ? 5 : 1,
     borderRadius: 18,
-    padding: "22px 24px",
+    padding: activeTab === i ? "22px 24px 22px 20px" : "22px 24px",
     transition: "background .3s,border-color .3s",
     fontFamily: "inherit",
+    color: "inherit",
   });
   const tabNum = (i: number): CSSProperties => ({
     fontFamily: FM,
     fontSize: 13,
-    color: activeTab === i ? "#22d3ee" : "#5c6377",
+    color: activeTab === i ? "#22d3ee" : "#8a93a8",
     letterSpacing: ".12em",
   });
 
@@ -427,20 +560,17 @@ export default function StalinkLanding() {
         background: "#06070e",
         color: "#e8ecf4",
         position: "relative",
-        overflowX: "hidden",
       }}
     >
-      <style>{GLOBAL_CSS}</style>
-
-      {/* NAV */}
-      <nav
+      {/* HEADER + NAV (WCAG 2.4.1 — landmark <header>) */}
+      <header
         id="main-nav"
         style={{
           position: "fixed",
           top: 0,
           left: 0,
           width: "100%",
-          height: 84,
+          minHeight: 84,
           display: "flex",
           alignItems: "center",
           zIndex: 100,
@@ -452,6 +582,7 @@ export default function StalinkLanding() {
       >
         <div
           id="scroll-progress"
+          aria-hidden="true"
           style={{
             position: "absolute",
             top: 0,
@@ -464,6 +595,7 @@ export default function StalinkLanding() {
           }}
         />
         <div
+          className="stl-section"
           style={{
             width: "100%",
             maxWidth: 1320,
@@ -472,18 +604,22 @@ export default function StalinkLanding() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: 16,
           }}
         >
           <a
             href="#top"
+            aria-label="STALINK — przejdź na początek strony"
             style={{
               display: "flex",
               alignItems: "center",
               gap: 11,
               textDecoration: "none",
+              flexShrink: 0,
             }}
           >
             <span
+              aria-hidden="true"
               style={{
                 width: 34,
                 height: 34,
@@ -493,11 +629,14 @@ export default function StalinkLanding() {
                 alignItems: "center",
                 justifyContent: "center",
                 boxShadow: "0 0 22px rgba(34,211,238,.45)",
+                flexShrink: 0,
               }}
             >
+              {/* alt="" — nazwa marki jest juz tekstem w tym samym linku
+                  (axe: image-redundant-alt, WCAG 1.1.1). */}
               <img
                 src="/logo.svg"
-                alt="STALINK"
+                alt=""
                 style={{
                   width: 18,
                   height: 18,
@@ -516,27 +655,37 @@ export default function StalinkLanding() {
               STAL<span style={{ color: "#22d3ee" }}>INK</span>
             </span>
           </a>
-          <div
+
+          {/* Menu poziome (szerokie ekrany) */}
+          <nav
+            aria-label="Menu główne"
             className="stl-nav-links"
             style={{ display: "flex", alignItems: "center", gap: 34 }}
           >
-            {[
-              ["#oferta", "Oferta"],
-              ["#automatyzacja", "Automatyzacja AI"],
-              ["#projekty", "Projekty"],
-              ["#proces", "Proces"],
-            ].map(([href, label]) => (
+            {NAV_LINKS.map(({ href, label }) => (
               <a
                 key={href}
                 href={href}
+                aria-current={
+                  activeSection === href.slice(1) ? "true" : undefined
+                }
                 style={{
                   textDecoration: "none",
-                  color: "#a9b2c6",
+                  color: activeSection === href.slice(1) ? "#fff" : "#a9b2c6",
+                  fontWeight: activeSection === href.slice(1) ? 700 : 400,
                   fontSize: 15,
                   transition: "color .25s",
+                  borderBottom:
+                    activeSection === href.slice(1)
+                      ? "2px solid #22d3ee"
+                      : "2px solid transparent",
+                  paddingBottom: 2,
                 }}
                 onMouseOver={(e) => (e.currentTarget.style.color = "#fff")}
-                onMouseOut={(e) => (e.currentTarget.style.color = "#a9b2c6")}
+                onMouseOut={(e) =>
+                  (e.currentTarget.style.color =
+                    activeSection === href.slice(1) ? "#fff" : "#a9b2c6")
+                }
               >
                 {label}
               </a>
@@ -561,12 +710,101 @@ export default function StalinkLanding() {
             >
               Darmowa konsultacja
             </a>
-          </div>
-        </div>
-      </nav>
+          </nav>
 
-      {/* SIDE DOTS */}
-      <div
+          {/* Przycisk menu mobilnego — zamiennik menu poziomego ukrywanego
+              poniżej 760 px i przy powiększeniu 200–400%
+              (WCAG 1.4.4, 1.4.10, 4.1.2). */}
+          <button
+            type="button"
+            ref={menuToggleRef}
+            className="stl-nav-toggle"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            aria-expanded={menuOpen}
+            aria-controls="stl-mobile-menu"
+            style={{
+              alignItems: "center",
+              gap: 10,
+              background: "rgba(255,255,255,.06)",
+              border: "1px solid rgba(255,255,255,.4)",
+              borderRadius: 12,
+              color: "#fff",
+              fontFamily: "inherit",
+              fontSize: 14,
+              fontWeight: 600,
+              padding: "10px 14px",
+              minHeight: 44,
+            }}
+          >
+            <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>
+              {menuOpen ? "✕" : "☰"}
+            </span>
+            {menuOpen ? "Zamknij" : "Menu"}
+          </button>
+        </div>
+
+        {/* Panel menu mobilnego — zawsze w DOM (atrybut hidden), zeby
+            aria-controls przycisku zawsze wskazywalo istniejacy element. */}
+        <nav
+          id="stl-mobile-menu"
+          aria-label="Menu mobilne"
+          hidden={!menuOpen}
+          style={{
+            position: "absolute",
+            top: "100%",
+            left: 0,
+            width: "100%",
+            background: "rgba(5,6,12,.98)",
+            borderTop: "1px solid rgba(120,200,230,.18)",
+            borderBottom: "1px solid rgba(120,200,230,.18)",
+            padding: "14px 16px 20px",
+            display: menuOpen ? "flex" : "none",
+            flexDirection: "column",
+            gap: 4,
+            maxHeight: "calc(100vh - 84px)",
+            overflowY: "auto",
+          }}
+        >
+          {SECTIONS.filter((sec) => sec.id !== "top").map(({ id, label }) => (
+            <a
+              key={id}
+              href={`#${id}`}
+              onClick={() => setMenuOpen(false)}
+              aria-current={activeSection === id ? "true" : undefined}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                minHeight: 48,
+                padding: "12px 14px",
+                borderRadius: 12,
+                textDecoration: "none",
+                color: activeSection === id ? "#06070e" : "#e8ecf4",
+                background:
+                  activeSection === id ? "#22d3ee" : "rgba(255,255,255,.04)",
+                fontWeight: activeSection === id ? 700 : 500,
+                fontSize: 16,
+              }}
+            >
+              {activeSection === id && (
+                <span aria-hidden="true" style={{ fontSize: 13 }}>
+                  ●
+                </span>
+              )}
+              {label}
+              {activeSection === id && (
+                <span className="sr-only"> (aktualna sekcja)</span>
+              )}
+            </a>
+          ))}
+        </nav>
+      </header>
+
+      {/* NAWIGACJA KROPKOWA — każda kropka ma nazwę (WCAG 2.4.4, 4.1.2),
+          nieaktywne kropki mają kontrast 5,3:1 (WCAG 1.4.11), a aktualna
+          sekcja jest oznaczona aria-current, nie tylko kolorem (1.4.1). */}
+      <nav
+        aria-label="Szybka nawigacja po sekcjach"
         className="stl-sidedots"
         style={{
           position: "fixed",
@@ -579,29 +817,36 @@ export default function StalinkLanding() {
           gap: 14,
         }}
       >
-        {["top", "oferta", "automatyzacja", "projekty", "proces", "kontakt"].map(
-          (id, i) => (
+        {SECTIONS.map(({ id, label }) => {
+          const on = activeSection === id;
+          return (
             <a
               key={id}
               href={`#${id}`}
               data-dot={id}
+              aria-label={`Przejdź do sekcji: ${label}`}
+              aria-current={on ? "true" : undefined}
               style={{
                 width: 9,
                 height: 9,
                 borderRadius: "50%",
-                background: i === 0 ? "#22d3ee" : "rgba(255,255,255,.25)",
+                background: on ? "#22d3ee" : "rgba(255,255,255,.5)",
+                transform: on ? "scale(1.7)" : "scale(1)",
+                boxShadow: on ? "0 0 10px rgba(34,211,238,.8)" : "none",
                 transition: "all .3s",
                 display: "block",
               }}
             />
-          )
-        )}
-      </div>
+          );
+        })}
+      </nav>
 
+      <main id="main-content" tabIndex={-1} style={{ outline: "none" }}>
       {/* HERO */}
       <section
         id="top"
         data-section="top"
+        aria-labelledby="hero-heading"
         style={{
           position: "relative",
           minHeight: "100vh",
@@ -613,6 +858,7 @@ export default function StalinkLanding() {
       >
         <canvas
           id="hero-canvas"
+          aria-hidden="true"
           style={{
             position: "absolute",
             inset: 0,
@@ -623,6 +869,7 @@ export default function StalinkLanding() {
         />
         <div
           data-parallax="-26"
+          aria-hidden="true"
           style={{
             position: "absolute",
             top: "-12%",
@@ -639,6 +886,7 @@ export default function StalinkLanding() {
         />
         <div
           data-parallax="28"
+          aria-hidden="true"
           style={{
             position: "absolute",
             bottom: "-18%",
@@ -654,6 +902,7 @@ export default function StalinkLanding() {
           }}
         />
         <div
+          aria-hidden="true"
           style={{
             position: "absolute",
             inset: 0,
@@ -669,6 +918,7 @@ export default function StalinkLanding() {
         />
 
         <div
+          className="stl-section"
           style={{
             position: "relative",
             zIndex: 3,
@@ -698,6 +948,7 @@ export default function StalinkLanding() {
             }}
           >
             <span
+              aria-hidden="true"
               style={{
                 width: 7,
                 height: 7,
@@ -711,14 +962,17 @@ export default function StalinkLanding() {
           </div>
 
           <h1
+            id="hero-heading"
             data-reveal="110"
             style={{
               fontWeight: 700,
-              fontSize: "clamp(40px,7vw,84px)",
-              lineHeight: 1.04,
+              fontSize: "clamp(30px,7vw,84px)",
+              lineHeight: 1.08,
               letterSpacing: "-.025em",
               margin: "0 0 30px",
               color: "#fff",
+              overflowWrap: "break-word",
+              hyphens: "auto",
             }}
           >
             Strony, które{" "}
@@ -781,7 +1035,9 @@ export default function StalinkLanding() {
               }}
             >
               Umów darmową konsultację
-              <span style={{ fontSize: 18 }}>→</span>
+              <span aria-hidden="true" style={{ fontSize: 18 }}>
+                →
+              </span>
             </a>
             <a
               href="#projekty"
@@ -806,6 +1062,7 @@ export default function StalinkLanding() {
         </div>
 
         <div
+          aria-hidden="true"
           style={{
             position: "absolute",
             bottom: 118,
@@ -816,9 +1073,9 @@ export default function StalinkLanding() {
             flexDirection: "column",
             alignItems: "center",
             gap: 8,
-            color: "#5c6377",
+            color: "#8a93a8",
             fontFamily: FM,
-            fontSize: 11,
+            fontSize: 12,
             letterSpacing: ".2em",
           }}
         >
@@ -845,14 +1102,23 @@ export default function StalinkLanding() {
             background: "rgba(6,7,14,.6)",
             overflow: "hidden",
             padding: "18px 0",
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
           }}
         >
+          {/* Osobny kontener obcinajacy, zeby przycisk pauzy nigdy nie zostal
+              wypchniety poza ekran przez pasek o szerokosci max-content. */}
+          <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
           <div
+            className="stl-marquee-track"
+            data-paused={marqueePaused ? "true" : "false"}
             style={{
               display: "flex",
               gap: 54,
               width: "max-content",
               animation: "stl-marquee 26s linear infinite",
+              animationPlayState: marqueePaused ? "paused" : "running",
               fontFamily: FM,
               fontSize: 14,
               letterSpacing: ".14em",
@@ -868,23 +1134,70 @@ export default function StalinkLanding() {
                 aria-hidden={k === 1}
               >
                 <span>Next.js</span>
-                <span style={{ color: "#22d3ee" }}>✦</span>
+                <span aria-hidden="true" style={{ color: "#22d3ee" }}>
+                  ✦
+                </span>
                 <span>React</span>
-                <span style={{ color: "#a78bfa" }}>✦</span>
+                <span aria-hidden="true" style={{ color: "#a78bfa" }}>
+                  ✦
+                </span>
                 <span>TypeScript</span>
-                <span style={{ color: "#22d3ee" }}>✦</span>
+                <span aria-hidden="true" style={{ color: "#22d3ee" }}>
+                  ✦
+                </span>
                 <span>Tailwind CSS</span>
-                <span style={{ color: "#a78bfa" }}>✦</span>
-                <span>AI Automation</span>
-                <span style={{ color: "#22d3ee" }}>✦</span>
+                <span aria-hidden="true" style={{ color: "#a78bfa" }}>
+                  ✦
+                </span>
+                <span lang="en">AI Automation</span>
+                <span aria-hidden="true" style={{ color: "#22d3ee" }}>
+                  ✦
+                </span>
                 <span>SEO</span>
-                <span style={{ color: "#a78bfa" }}>✦</span>
+                <span aria-hidden="true" style={{ color: "#a78bfa" }}>
+                  ✦
+                </span>
               </span>
             ))}
           </div>
+          </div>
+
+          {/* WCAG 2.2.2 Pauza, zatrzymanie, ukrycie — ruch paska technologii
+              da sie zatrzymać. Widoczny tekst zawiera sie w nazwie dostepnej
+              (WCAG 2.5.3 Etykieta w nazwie). */}
+          <button
+            type="button"
+            onClick={() => setMarqueePaused((prev) => !prev)}
+            aria-pressed={marqueePaused}
+            aria-label={
+              marqueePaused
+                ? "Wznów animację paska technologii"
+                : "Zatrzymaj animację paska technologii"
+            }
+            style={{
+              flexShrink: 0,
+              marginRight: 16,
+              minHeight: 40,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              background: "rgba(5,6,12,.9)",
+              border: "1px solid rgba(255,255,255,.45)",
+              borderRadius: 999,
+              color: "#e8ecf4",
+              fontFamily: FM,
+              fontSize: 12,
+              padding: "8px 14px",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span aria-hidden="true">{marqueePaused ? "▶" : "❚❚"}</span>
+            {marqueePaused ? "Wznów" : "Zatrzymaj"}
+          </button>
         </div>
 
         <div
+          aria-hidden="true"
           style={{
             position: "absolute",
             bottom: 0,
@@ -900,6 +1213,8 @@ export default function StalinkLanding() {
 
       {/* STATS */}
       <section
+        aria-label="STALINK w liczbach"
+        className="stl-section"
         style={{
           position: "relative",
           background: "#06070e",
@@ -908,7 +1223,7 @@ export default function StalinkLanding() {
       >
         <div
           data-reveal="0"
-          className="stl-grid-4"
+          className="stl-grid-4 stl-pad-xl"
           style={{
             maxWidth: 1200,
             margin: "0 auto",
@@ -972,6 +1287,8 @@ export default function StalinkLanding() {
       <section
         id="oferta"
         data-section="oferta"
+        aria-labelledby="oferta-heading"
+        className="stl-section"
         style={{
           position: "relative",
           background: "#080a14",
@@ -1014,11 +1331,12 @@ export default function StalinkLanding() {
             }}
           >
             <h2
+              id="oferta-heading"
               style={{
                 margin: 0,
                 fontWeight: 700,
-                fontSize: "clamp(32px,4.6vw,56px)",
-                lineHeight: 1.05,
+                fontSize: "clamp(26px,4.6vw,56px)",
+                lineHeight: 1.1,
                 letterSpacing: "-.02em",
                 color: "#fff",
                 maxWidth: 680,
@@ -1069,6 +1387,7 @@ export default function StalinkLanding() {
               }}
             >
               <div
+                aria-hidden="true"
                 style={{
                   position: "absolute",
                   top: -40,
@@ -1147,6 +1466,7 @@ export default function StalinkLanding() {
               }}
             >
               <div
+                aria-hidden="true"
                 style={{
                   position: "absolute",
                   top: -40,
@@ -1205,7 +1525,8 @@ export default function StalinkLanding() {
                   gap: 8,
                 }}
               >
-                Zobacz szczegóły <span>→</span>
+                Zobacz szczegóły{" "}
+                <span aria-hidden="true">→</span>
               </a>
             </div>
 
@@ -1271,15 +1592,20 @@ export default function StalinkLanding() {
       <section
         id="automatyzacja"
         data-section="automatyzacja"
+        aria-labelledby="automatyzacja-heading"
+        className="stl-section"
         style={{
           position: "relative",
           background: "#06070e",
           padding: "110px 32px",
+          // Obcinamy tylko dekoracyjne poswiaty wysuniete za krawedz sekcji;
+          // tresc jest w kontenerze o max-width i miesci sie w oknie.
           overflow: "hidden",
         }}
       >
         <div
           data-parallax="24"
+          aria-hidden="true"
           style={{
             position: "absolute",
             top: "10%",
@@ -1316,12 +1642,13 @@ export default function StalinkLanding() {
             </span>
           </div>
           <h2
+            id="automatyzacja-heading"
             data-reveal="60"
             style={{
               margin: "0 0 16px",
               fontWeight: 700,
-              fontSize: "clamp(32px,4.6vw,56px)",
-              lineHeight: 1.05,
+              fontSize: "clamp(26px,4.6vw,56px)",
+              lineHeight: 1.1,
               letterSpacing: "-.02em",
               color: "#fff",
               maxWidth: 760,
@@ -1354,49 +1681,73 @@ export default function StalinkLanding() {
               alignItems: "start",
             }}
           >
+            {/* WCAG 1.3.1 / 4.1.2 — wzorzec WAI-ARIA tablist: role, stan
+                wybrania i powiązanie z panelem; obsługa strzałek, Home i End. */}
             <div
               data-reveal="60"
+              role="tablist"
+              aria-label="Obszary automatyzacji AI"
+              aria-orientation="vertical"
               style={{ display: "flex", flexDirection: "column", gap: 14 }}
             >
-              {(
-                [
-                  ["01", "Chatbot AI 24/7", "Natychmiastowe odpowiedzi i zbieranie leadów"],
-                  ["02", "Rezerwacje online", "Integracja z Booksy i przypomnienia"],
-                  ["03", "Opinie Google", "Automatyczne zbieranie ocen i SEO"],
-                ] as const
-              ).map(([num, title, desc], i) => (
-                <button
-                  key={num}
-                  type="button"
-                  onClick={() => setActiveTab(i)}
-                  style={tabBtn(i)}
-                >
-                  <div
-                    style={{ display: "flex", alignItems: "center", gap: 14 }}
+              {AUTOMATION_TABS.map(({ num, title, desc }, i) => {
+                const selected = activeTab === i;
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    role="tab"
+                    id={`stl-tab-${i}`}
+                    aria-selected={selected}
+                    aria-controls={`stl-tabpanel-${i}`}
+                    tabIndex={selected ? 0 : -1}
+                    ref={(el) => {
+                      tabRefs.current[i] = el;
+                    }}
+                    onClick={() => setActiveTab(i)}
+                    onKeyDown={(e) => handleTabKeyDown(e, i)}
+                    style={tabBtn(i)}
                   >
-                    <span style={tabNum(i)}>{num}</span>
-                    <div>
-                      <div
-                        style={{
-                          fontWeight: 600,
-                          fontSize: 18,
-                          color: "#fff",
-                          marginBottom: 3,
-                        }}
-                      >
-                        {title}
-                      </div>
-                      <div style={{ fontSize: 13.5, color: "#8a93a8" }}>
-                        {desc}
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 14 }}
+                    >
+                      <span style={tabNum(i)}>{num}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontWeight: selected ? 700 : 600,
+                            fontSize: 18,
+                            color: "#fff",
+                            marginBottom: 3,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          {title}
+                          {/* WCAG 1.4.1 — znacznik wyboru niezależny od koloru. */}
+                          {selected && (
+                            <span
+                              aria-hidden="true"
+                              style={{ color: "#22d3ee", fontSize: 15 }}
+                            >
+                              ✓
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: 13.5, color: "#8a93a8" }}>
+                          {desc}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
 
             <div
               data-reveal="120"
+              className="stl-pad-lg"
               style={{
                 position: "relative",
                 minHeight: 420,
@@ -1409,7 +1760,14 @@ export default function StalinkLanding() {
               }}
             >
               {/* Panel 0 — Chatbot */}
-              <div style={{ display: activeTab === 0 ? "block" : "none" }}>
+              <div
+                role="tabpanel"
+                id="stl-tabpanel-0"
+                aria-labelledby="stl-tab-0"
+                tabIndex={0}
+                hidden={activeTab !== 0}
+                style={{ display: activeTab === 0 ? "block" : "none" }}
+              >
                 <div
                   style={{
                     display: "flex",
@@ -1451,6 +1809,7 @@ export default function StalinkLanding() {
                       }}
                     >
                       <span
+                        aria-hidden="true"
                         style={{
                           width: 7,
                           height: 7,
@@ -1524,7 +1883,7 @@ export default function StalinkLanding() {
                     padding: "12px 16px",
                   }}
                 >
-                  <span style={{ flex: 1, color: "#5c6377", fontSize: 14 }}>
+                  <span style={{ flex: 1, color: "#8a93a8", fontSize: 14 }}>
                     Napisz wiadomość…
                   </span>
                   <span
@@ -1539,6 +1898,7 @@ export default function StalinkLanding() {
                       justifyContent: "center",
                       fontSize: 16,
                     }}
+                    aria-hidden="true"
                   >
                     →
                   </span>
@@ -1546,7 +1906,14 @@ export default function StalinkLanding() {
               </div>
 
               {/* Panel 1 — Rezerwacje */}
-              <div style={{ display: activeTab === 1 ? "block" : "none" }}>
+              <div
+                role="tabpanel"
+                id="stl-tabpanel-1"
+                aria-labelledby="stl-tab-1"
+                tabIndex={0}
+                hidden={activeTab !== 1}
+                style={{ display: activeTab === 1 ? "block" : "none" }}
+              >
                 <div
                   style={{
                     fontWeight: 600,
@@ -1657,6 +2024,7 @@ export default function StalinkLanding() {
                   }}
                 >
                   <span
+                    aria-hidden="true"
                     style={{
                       width: 7,
                       height: 7,
@@ -1669,7 +2037,14 @@ export default function StalinkLanding() {
               </div>
 
               {/* Panel 2 — Opinie */}
-              <div style={{ display: activeTab === 2 ? "block" : "none" }}>
+              <div
+                role="tabpanel"
+                id="stl-tabpanel-2"
+                aria-labelledby="stl-tab-2"
+                tabIndex={0}
+                hidden={activeTab !== 2}
+                style={{ display: activeTab === 2 ? "block" : "none" }}
+              >
                 <div
                   style={{
                     fontWeight: 600,
@@ -1730,6 +2105,8 @@ export default function StalinkLanding() {
                         fontSize: 16,
                         letterSpacing: 2,
                       }}
+                      role="img"
+                      aria-label="Ocena: 5 na 5 gwiazdek"
                     >
                       ★★★★★
                     </span>
@@ -1764,6 +2141,7 @@ export default function StalinkLanding() {
                       color: "#34d399",
                       fontSize: 15,
                     }}
+                    aria-hidden="true"
                   >
                     ✓
                   </span>
@@ -1788,6 +2166,8 @@ export default function StalinkLanding() {
       <section
         id="projekty"
         data-section="projekty"
+        aria-labelledby="projekty-heading"
+        className="stl-section"
         style={{
           position: "relative",
           background: "#080a14",
@@ -1830,11 +2210,12 @@ export default function StalinkLanding() {
             }}
           >
             <h2
+              id="projekty-heading"
               style={{
                 margin: 0,
                 fontWeight: 700,
-                fontSize: "clamp(32px,4.6vw,56px)",
-                lineHeight: 1.05,
+                fontSize: "clamp(26px,4.6vw,56px)",
+                lineHeight: 1.1,
                 letterSpacing: "-.02em",
                 color: "#fff",
               }}
@@ -1859,24 +2240,28 @@ export default function StalinkLanding() {
             [
               {
                 img: "/images/wojewodastudio.png",
+                imgAlt:
+                  "Zrzut ekranu strony Wojewoda Studio — ciemna strona główna salonu fryzjerskiego z dużym napisem z nazwą marki i przyciskiem rezerwacji wizyty.",
                 imgPosition: "center 35%",
                 title: "Wojewoda Studio",
-                badge: "★ Najnowsza realizacja",
+                badge: "Najnowsza realizacja",
                 desc: "Strona salonu fryzjerskiego Krystian Wojewoda Hair Design z Łodzi (Ogrody Geyera) — nowoczesny, ciemny design podkreślający charakter marki, pełna responsywność, optymalizacja SEO i szybkie umawianie wizyt.",
                 tags: ["Next.js", "SEO", "Rezerwacje"],
                 href: "https://wojewodastudio.pl",
               },
               {
                 img: "/images/bbhairspa.png",
+                imgAlt:
+                  "Zrzut ekranu strony BB Hair Spa — ciemna strona salonu fryzjerskiego z menu nawigacyjnym, zdjęciem wnętrza i sekcją usług.",
                 imgPosition: "top center",
                 title: "BB Hair Spa",
-                badge: "★ Wyróżniony",
+                badge: "Wyróżniony",
                 desc: "Strona salonu fryzjerskiego w Next.js — responsywna, SEO-friendly, z eleganckim, ciemnym stylem.",
                 tags: ["Next.js", "SEO", "Responsywność"],
                 href: "https://www.bbhairspa.pl/",
               },
             ] as const
-          ).map(({ img, imgPosition, title, badge, desc, tags, href }) => (
+          ).map(({ img, imgAlt, imgPosition, title, badge, desc, tags, href }) => (
             <div
               key={title}
               data-reveal="120"
@@ -1900,7 +2285,7 @@ export default function StalinkLanding() {
               >
                 <img
                   src={img}
-                  alt={title}
+                  alt={imgAlt}
                   style={{
                     position: "absolute",
                     inset: 0,
@@ -1911,6 +2296,7 @@ export default function StalinkLanding() {
                   }}
                 />
                 <div
+                  aria-hidden="true"
                   style={{
                     position: "absolute",
                     inset: 0,
@@ -1920,6 +2306,7 @@ export default function StalinkLanding() {
                 />
               </div>
               <div
+                className="stl-pad-lg"
                 style={{
                   padding: 46,
                   display: "flex",
@@ -1941,6 +2328,7 @@ export default function StalinkLanding() {
                     marginBottom: 20,
                   }}
                 >
+                  <span aria-hidden="true">★ </span>
                   {badge}
                 </span>
                 <h3
@@ -1996,7 +2384,11 @@ export default function StalinkLanding() {
                     gap: 8,
                   }}
                 >
-                  Zobacz projekt <span>→</span>
+                  Zobacz projekt
+                  <span className="sr-only">
+                    {` ${title} — otwiera się w nowej karcie`}
+                  </span>
+                  <span aria-hidden="true">→</span>
                 </a>
               </div>
             </div>
@@ -2012,7 +2404,7 @@ export default function StalinkLanding() {
               alignItems: "center",
               justifyContent: "space-between",
               gap: 24,
-              border: "1px dashed rgba(34,211,238,.3)",
+              border: "1px dashed rgba(34,211,238,.45)",
               borderRadius: 22,
               background:
                 "linear-gradient(120deg,rgba(34,211,238,.05),rgba(167,139,250,.04))",
@@ -2051,7 +2443,7 @@ export default function StalinkLanding() {
                 whiteSpace: "nowrap",
               }}
             >
-              Porozmawiajmy <span>→</span>
+              Porozmawiajmy <span aria-hidden="true">→</span>
             </a>
           </div>
         </div>
@@ -2061,15 +2453,20 @@ export default function StalinkLanding() {
       <section
         id="o-mnie"
         data-section="o-mnie"
+        aria-labelledby="o-mnie-heading"
+        className="stl-section"
         style={{
           position: "relative",
           background: "#06070e",
           padding: "110px 32px",
+          // Obcinamy tylko dekoracyjne poswiaty wysuniete za krawedz sekcji;
+          // tresc jest w kontenerze o max-width i miesci sie w oknie.
           overflow: "hidden",
         }}
       >
         <div
           data-parallax="-22"
+          aria-hidden="true"
           style={{
             position: "absolute",
             bottom: 0,
@@ -2096,6 +2493,7 @@ export default function StalinkLanding() {
         >
           <div data-reveal="0" style={{ position: "relative" }}>
             <div
+              aria-hidden="true"
               style={{
                 position: "absolute",
                 inset: -2,
@@ -2116,7 +2514,7 @@ export default function StalinkLanding() {
             >
               <img
                 src="/images/seweryn.jpg"
-                alt="Seweryn Stalinger"
+                alt="Seweryn Stalinger — portret, twórca STALINK."
                 style={{ width: "100%", height: "100%", objectFit: "cover" }}
               />
             </div>
@@ -2171,11 +2569,12 @@ export default function StalinkLanding() {
               </span>
             </div>
             <h2
+              id="o-mnie-heading"
               data-reveal="80"
               style={{
                 margin: "0 0 22px",
                 fontWeight: 700,
-                fontSize: "clamp(30px,4.2vw,50px)",
+                fontSize: "clamp(26px,4.2vw,50px)",
                 lineHeight: 1.08,
                 letterSpacing: "-.02em",
                 color: "#fff",
@@ -2249,6 +2648,8 @@ export default function StalinkLanding() {
       <section
         id="proces"
         data-section="proces"
+        aria-labelledby="proces-heading"
+        className="stl-section"
         style={{
           position: "relative",
           background: "#080a14",
@@ -2280,12 +2681,13 @@ export default function StalinkLanding() {
             </span>
           </div>
           <h2
+            id="proces-heading"
             data-reveal="60"
             style={{
               margin: "0 0 56px",
               fontWeight: 700,
-              fontSize: "clamp(32px,4.6vw,56px)",
-              lineHeight: 1.05,
+              fontSize: "clamp(26px,4.6vw,56px)",
+              lineHeight: 1.1,
               letterSpacing: "-.02em",
               color: "#fff",
               maxWidth: 680,
@@ -2294,7 +2696,7 @@ export default function StalinkLanding() {
             Prosty proces, konkretny efekt.
           </h2>
 
-          <div
+          <ol
             data-reveal="120"
             className="stl-grid-4"
             style={{
@@ -2302,10 +2704,14 @@ export default function StalinkLanding() {
               display: "grid",
               gridTemplateColumns: "repeat(4,1fr)",
               gap: 24,
+              listStyle: "none",
+              margin: 0,
+              padding: 0,
             }}
           >
             <div
               className="stl-process-line"
+              aria-hidden="true"
               style={{
                 position: "absolute",
                 top: 28,
@@ -2324,7 +2730,7 @@ export default function StalinkLanding() {
                 ["04", "Wsparcie i rozwój", "Opieka po starcie, optymalizacja i rozwój wraz z Twoim biznesem.", "#a78bfa"],
               ] as const
             ).map(([num, title, desc, color]) => (
-              <div key={num} style={{ position: "relative" }}>
+              <li key={num} style={{ position: "relative" }}>
                 <div
                   style={{
                     width: 56,
@@ -2348,6 +2754,7 @@ export default function StalinkLanding() {
                     fontSize: 18,
                     marginBottom: 22,
                   }}
+                  aria-hidden="true"
                 >
                   {num}
                 </div>
@@ -2371,9 +2778,9 @@ export default function StalinkLanding() {
                 >
                   {desc}
                 </p>
-              </div>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
 
@@ -2381,15 +2788,20 @@ export default function StalinkLanding() {
       <section
         id="kontakt"
         data-section="kontakt"
+        aria-labelledby="kontakt-heading"
+        className="stl-section"
         style={{
           position: "relative",
           background: "#06070e",
           padding: "110px 32px",
+          // Obcinamy tylko dekoracyjne poswiaty wysuniete za krawedz sekcji;
+          // tresc jest w kontenerze o max-width i miesci sie w oknie.
           overflow: "hidden",
         }}
       >
         <div
           data-parallax="20"
+          aria-hidden="true"
           style={{
             position: "absolute",
             top: "-10%",
@@ -2438,12 +2850,13 @@ export default function StalinkLanding() {
               </span>
             </div>
             <h2
+              id="kontakt-heading"
               data-reveal="60"
               style={{
                 margin: "0 0 18px",
                 fontWeight: 700,
-                fontSize: "clamp(32px,4.4vw,52px)",
-                lineHeight: 1.06,
+                fontSize: "clamp(26px,4.4vw,52px)",
+                lineHeight: 1.1,
                 letterSpacing: "-.02em",
                 color: "#fff",
               }}
@@ -2476,20 +2889,23 @@ export default function StalinkLanding() {
             >
               {(
                 [
-                  ["MAIL", EMAIL, `mailto:${EMAIL}`],
-                  ["TEL", PHONE_LABEL, PHONE_HREF],
+                  ["MAIL", EMAIL, `mailto:${EMAIL}`, "Napisz e-mail na adres"],
+                  ["TEL", PHONE_LABEL, PHONE_HREF, "Zadzwoń pod numer"],
                 ] as const
-              ).map(([tag, label, href]) => (
+              ).map(([tag, label, href, prefix]) => (
                 <a
                   key={tag}
                   href={href}
+                  aria-label={`${prefix} ${label}`}
                   style={{
                     display: "flex",
                     alignItems: "center",
+                    flexWrap: "wrap",
                     gap: 14,
+                    minWidth: 0,
                     textDecoration: "none",
                     color: "#e8ecf4",
-                    border: "1px solid rgba(120,200,230,.12)",
+                    border: "1px solid rgba(120,200,230,.35)",
                     borderRadius: 14,
                     padding: "16px 18px",
                     background: "rgba(255,255,255,.02)",
@@ -2505,16 +2921,26 @@ export default function StalinkLanding() {
                   }
                 >
                   <span
+                    aria-hidden="true"
                     style={{
                       fontFamily: FM,
                       fontSize: 12,
                       color: "#22d3ee",
-                      width: 54,
+                      minWidth: 40,
+                      flexShrink: 0,
                     }}
                   >
                     {tag}
                   </span>
-                  <span style={{ fontSize: 15.5 }}>{label}</span>
+                  <span
+                    style={{
+                      fontSize: 15.5,
+                      minWidth: 0,
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {label}
+                  </span>
                 </a>
               ))}
             </div>
@@ -2532,12 +2958,12 @@ export default function StalinkLanding() {
                   key={label}
                   href={href}
                   target="_blank"
-                  rel="noopener"
+                  rel="noopener noreferrer"
                   data-magnetic="true"
                   style={{
                     textDecoration: "none",
                     color: "#cdd6e6",
-                    border: "1px solid rgba(255,255,255,.12)",
+                    border: "1px solid rgba(255,255,255,.4)",
                     borderRadius: 12,
                     padding: "12px 20px",
                     background: "rgba(255,255,255,.03)",
@@ -2546,6 +2972,7 @@ export default function StalinkLanding() {
                   }}
                 >
                   {label}
+                  <span className="sr-only"> — otwiera się w nowej karcie</span>
                 </a>
               ))}
             </div>
@@ -2553,6 +2980,7 @@ export default function StalinkLanding() {
 
           <div
             data-reveal="120"
+            className="stl-pad-lg"
             style={{
               border: "1px solid rgba(120,200,230,.14)",
               borderRadius: 24,
@@ -2561,77 +2989,166 @@ export default function StalinkLanding() {
               padding: 36,
             }}
           >
+            {/* WCAG 4.1.3 Komunikaty o stanie — potwierdzenie wysłania
+                i podsumowanie błędów są ogłaszane przez czytnik ekranu. */}
+            <div
+              ref={statusRef}
+              role="status"
+              aria-live="polite"
+              className="sr-only"
+            >
+              {submitted
+                ? "Wiadomość została wysłana. Dziękuję — odpowiem najszybciej, jak to możliwe."
+                : ""}
+            </div>
+
             {!submitted ? (
               <form
                 onSubmit={handleSubmit}
+                noValidate
+                aria-labelledby="kontakt-form-heading"
                 style={{ display: "flex", flexDirection: "column", gap: 16 }}
               >
+                <h3 id="kontakt-form-heading" className="sr-only">
+                  Formularz kontaktowy
+                </h3>
+
+                {/* WCAG 3.3.1 — zbiorczy komunikat o błędach formularza. */}
+                {error && (
+                  <div
+                    role="alert"
+                    style={{
+                      color: "#fecdd3",
+                      background: "rgba(251,113,133,.12)",
+                      border: "1px solid rgba(251,113,133,.6)",
+                      borderRadius: 12,
+                      padding: "12px 14px",
+                      fontSize: 14,
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {error}
+                  </div>
+                )}
+
                 {(
                   [
-                    ["name", "Imię", "Twoje imię", "text"],
-                    ["email", "E-mail", "twoj@email.pl", "email"],
+                    ["name", "Imię", "Twoje imię", "text", "name"],
+                    ["email", "E-mail", "twoj@email.pl", "email", "email"],
                   ] as const
-                ).map(([field, label, placeholder, type]) => (
-                  <div key={field}>
-                    <label
-                      style={{
-                        display: "block",
-                        fontFamily: FM,
-                        fontSize: 11,
-                        letterSpacing: ".12em",
-                        textTransform: "uppercase",
-                        color: "#8a93a8",
-                        marginBottom: 8,
-                      }}
-                    >
-                      {label}
-                    </label>
-                    <input
-                      name={field}
-                      type={type}
-                      placeholder={placeholder}
-                      value={form[field]}
-                      onChange={handleChange}
-                      style={{
-                        width: "100%",
-                        boxSizing: "border-box",
-                        background: "rgba(255,255,255,.04)",
-                        border: "1px solid rgba(255,255,255,.1)",
-                        borderRadius: 12,
-                        padding: "14px 16px",
-                        color: "#fff",
-                        fontFamily: "inherit",
-                        fontSize: 15,
-                        outline: "none",
-                        transition: "border-color .3s",
-                      }}
-                      onFocus={(e) =>
-                        (e.currentTarget.style.borderColor = "#22d3ee")
-                      }
-                      onBlur={(e) =>
-                        (e.currentTarget.style.borderColor =
-                          "rgba(255,255,255,.1)")
-                      }
-                    />
-                  </div>
-                ))}
+                ).map(([field, label, placeholder, type, autoComplete]) => {
+                  const fieldError = fieldErrors[field];
+                  const describedBy = fieldError
+                    ? `contact-${field}-error`
+                    : undefined;
+                  return (
+                    <div key={field}>
+                      {/* WCAG 1.3.1 — etykieta powiązana z polem przez htmlFor/id. */}
+                      <label
+                        htmlFor={`contact-${field}`}
+                        style={{
+                          display: "block",
+                          fontFamily: FM,
+                          fontSize: 12,
+                          letterSpacing: ".12em",
+                          textTransform: "uppercase",
+                          color: "#8a93a8",
+                          marginBottom: 8,
+                        }}
+                      >
+                        {label}{" "}
+                        <span
+                          style={{ color: "#22d3ee" }}
+                          title="Pole wymagane"
+                        >
+                          *
+                        </span>
+                        <span className="sr-only"> (pole wymagane)</span>
+                      </label>
+                      <input
+                        id={`contact-${field}`}
+                        name={field}
+                        type={type}
+                        /* WCAG 1.3.5 Określanie celu pól */
+                        autoComplete={autoComplete}
+                        required
+                        aria-required="true"
+                        aria-invalid={fieldError ? true : undefined}
+                        aria-describedby={describedBy}
+                        placeholder={placeholder}
+                        value={form[field]}
+                        onChange={handleChange}
+                        style={{
+                          width: "100%",
+                          boxSizing: "border-box",
+                          background: "rgba(255,255,255,.04)",
+                          /* WCAG 1.4.11 — obramowanie 4,2:1 (było 1,24:1) */
+                          border: fieldError
+                            ? "2px solid #fb7185"
+                            : "1px solid rgba(255,255,255,.45)",
+                          borderRadius: 12,
+                          padding: "14px 16px",
+                          color: "#fff",
+                          fontFamily: "inherit",
+                          fontSize: 16,
+                          transition: "border-color .3s",
+                        }}
+                        onFocus={(e) =>
+                          (e.currentTarget.style.borderColor = "#22d3ee")
+                        }
+                        onBlur={(e) =>
+                          (e.currentTarget.style.borderColor = fieldError
+                            ? "#fb7185"
+                            : "rgba(255,255,255,.45)")
+                        }
+                      />
+                      {fieldError && (
+                        <p
+                          id={`contact-${field}-error`}
+                          style={{
+                            margin: "8px 0 0",
+                            color: "#fecdd3",
+                            fontSize: 13.5,
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          <span aria-hidden="true">⚠ </span>
+                          {fieldError}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+
                 <div>
                   <label
+                    htmlFor="contact-message"
                     style={{
                       display: "block",
                       fontFamily: FM,
-                      fontSize: 11,
+                      fontSize: 12,
                       letterSpacing: ".12em",
                       textTransform: "uppercase",
                       color: "#8a93a8",
                       marginBottom: 8,
                     }}
                   >
-                    Wiadomość
+                    Wiadomość{" "}
+                    <span style={{ color: "#22d3ee" }} title="Pole wymagane">
+                      *
+                    </span>
+                    <span className="sr-only"> (pole wymagane)</span>
                   </label>
                   <textarea
+                    id="contact-message"
                     name="message"
                     rows={4}
+                    required
+                    aria-required="true"
+                    aria-invalid={fieldErrors.message ? true : undefined}
+                    aria-describedby={
+                      fieldErrors.message ? "contact-message-error" : undefined
+                    }
                     placeholder="Opisz krótko swój projekt…"
                     value={form.message}
                     onChange={handleChange}
@@ -2639,13 +3156,14 @@ export default function StalinkLanding() {
                       width: "100%",
                       boxSizing: "border-box",
                       background: "rgba(255,255,255,.04)",
-                      border: "1px solid rgba(255,255,255,.1)",
+                      border: fieldErrors.message
+                        ? "2px solid #fb7185"
+                        : "1px solid rgba(255,255,255,.45)",
                       borderRadius: 12,
                       padding: "14px 16px",
                       color: "#fff",
                       fontFamily: "inherit",
-                      fontSize: 15,
-                      outline: "none",
+                      fontSize: 16,
                       resize: "vertical",
                       transition: "border-color .3s",
                     }}
@@ -2653,14 +3171,39 @@ export default function StalinkLanding() {
                       (e.currentTarget.style.borderColor = "#22d3ee")
                     }
                     onBlur={(e) =>
-                      (e.currentTarget.style.borderColor =
-                        "rgba(255,255,255,.1)")
+                      (e.currentTarget.style.borderColor = fieldErrors.message
+                        ? "#fb7185"
+                        : "rgba(255,255,255,.45)")
                     }
                   />
+                  {fieldErrors.message && (
+                    <p
+                      id="contact-message-error"
+                      style={{
+                        margin: "8px 0 0",
+                        color: "#fecdd3",
+                        fontSize: 13.5,
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      <span aria-hidden="true">⚠ </span>
+                      {fieldErrors.message}
+                    </p>
+                  )}
                 </div>
-                {error && (
-                  <div style={{ color: "#fb7185", fontSize: 13.5 }}>{error}</div>
-                )}
+
+                <p
+                  style={{
+                    margin: 0,
+                    color: "#8a93a8",
+                    fontSize: 13,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  Pola oznaczone gwiazdką są wymagane. Dane wykorzystam
+                  wyłącznie do odpowiedzi na Twoją wiadomość.
+                </p>
+
                 <button
                   type="submit"
                   disabled={loading}
@@ -2674,6 +3217,7 @@ export default function StalinkLanding() {
                     fontWeight: 600,
                     fontSize: 16,
                     padding: 16,
+                    minHeight: 48,
                     borderRadius: 14,
                     boxShadow: "0 10px 30px rgba(34,211,238,.25)",
                     transition: "transform .2s",
@@ -2700,6 +3244,7 @@ export default function StalinkLanding() {
                 }}
               >
                 <div
+                  aria-hidden="true"
                   style={{
                     width: 60,
                     height: 60,
@@ -2716,31 +3261,36 @@ export default function StalinkLanding() {
                 >
                   ✓
                 </div>
-                <div
+                <h3
                   style={{
+                    margin: "0 0 8px",
                     color: "#fff",
                     fontWeight: 600,
                     fontSize: 20,
-                    marginBottom: 8,
                   }}
                 >
                   Dziękuję za wiadomość!
-                </div>
-                <div style={{ color: "#8a93a8", fontSize: 15 }}>
+                </h3>
+                <p style={{ margin: 0, color: "#8a93a8", fontSize: 15 }}>
                   Odpowiem najszybciej, jak to możliwe — zwykle w ciągu godziny.
-                </div>
+                </p>
               </div>
             )}
           </div>
         </div>
       </section>
 
+      </main>
+
       {/* FOOTER */}
       <footer
+        className="stl-section"
         style={{
           background: "#05060c",
           borderTop: "1px solid rgba(255,255,255,.06)",
-          padding: "48px 32px 40px",
+          /* Dolny odstęp rezerwuje miejsce na pływający przycisk czatu,
+             żeby nie zasłaniał treści stopki (WCAG 1.4.10). */
+          padding: "48px 32px 120px",
         }}
       >
         <div
@@ -2756,6 +3306,7 @@ export default function StalinkLanding() {
         >
           <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
             <span
+              aria-hidden="true"
               style={{
                 width: 32,
                 height: 32,
@@ -2764,11 +3315,13 @@ export default function StalinkLanding() {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
+                flexShrink: 0,
               }}
             >
+              {/* alt="" — nazwa marki jest obok jako tekst (WCAG 1.1.1). */}
               <img
                 src="/logo.svg"
-                alt="STALINK"
+                alt=""
                 style={{
                   width: 16,
                   height: 16,
@@ -2787,13 +3340,15 @@ export default function StalinkLanding() {
               STAL<span style={{ color: "#22d3ee" }}>INK</span>
             </span>
           </div>
-          <div
+          <nav
+            aria-label="Kontakt i profile w stopce"
             style={{
               display: "flex",
               flexWrap: "wrap",
               gap: 26,
               alignItems: "center",
               fontSize: 14,
+              minWidth: 0,
             }}
           >
             {(
@@ -2812,19 +3367,37 @@ export default function StalinkLanding() {
                 key={label}
                 href={href}
                 target={blank ? "_blank" : undefined}
-                rel={blank ? "noopener" : undefined}
+                rel={blank ? "noopener noreferrer" : undefined}
                 style={{
-                  textDecoration: "none",
+                  textDecoration: "underline",
+                  textUnderlineOffset: 3,
                   color: "#8a93a8",
+                  overflowWrap: "anywhere",
                   transition: "color .3s",
                 }}
                 onMouseOver={(e) => (e.currentTarget.style.color = "#22d3ee")}
                 onMouseOut={(e) => (e.currentTarget.style.color = "#8a93a8")}
               >
                 {label}
+                {blank && (
+                  <span className="sr-only"> — otwiera się w nowej karcie</span>
+                )}
               </a>
             ))}
-          </div>
+            <a
+              href="/polityka-prywatnosci"
+              style={{
+                textDecoration: "underline",
+                textUnderlineOffset: 3,
+                color: "#8a93a8",
+                transition: "color .3s",
+              }}
+              onMouseOver={(e) => (e.currentTarget.style.color = "#22d3ee")}
+              onMouseOut={(e) => (e.currentTarget.style.color = "#8a93a8")}
+            >
+              Polityka prywatności
+            </a>
+          </nav>
         </div>
         <div
           style={{
@@ -2836,7 +3409,8 @@ export default function StalinkLanding() {
             flexWrap: "wrap",
             justifyContent: "space-between",
             gap: 12,
-            color: "#5c6377",
+            /* WCAG 1.4.3 — kontrast 6,57:1 (było 3,37:1). */
+            color: "#8a93a8",
             fontSize: 13,
           }}
         >

@@ -44,9 +44,9 @@ export default function HomeClient() {
         }}
       />
 
-      <main>
-        <StalinkLanding />
-      </main>
+      {/* <main> jest wewnatrz StalinkLanding - obejmuje same sekcje tresci,
+          a <header> i <footer> zostaja poza nim, zeby byly landmarkami. */}
+      <StalinkLanding />
     </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageCircle, Send, X } from "lucide-react";
 
 const MAX_HISTORY = 12;
@@ -21,10 +21,41 @@ export function ChatWidget() {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Pamietamy, czy panel byl otwarty, zeby po zamknieciu oddac fokus
+  // przyciskowi (WCAG 2.4.3 Kolejnosc fokusu).
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, isOpen]);
+
+  // WCAG 2.4.3 — po otwarciu fokus trafia do pola wiadomosci,
+  // po zamknieciu wraca na przycisk otwierajacy czat.
+  useEffect(() => {
+    if (isOpen) {
+      wasOpenRef.current = true;
+      inputRef.current?.focus();
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus();
+    }
+  }, [isOpen]);
+
+  // Escape zamyka panel (wzorzec WAI-ARIA dla dialogu).
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOpen]);
 
   useEffect(() => {
     const handleOpenChat = () => setIsOpen(true);
@@ -32,7 +63,7 @@ export function ChatWidget() {
     return () => window.removeEventListener("open-chat", handleOpenChat);
   }, []);
 
-  async function sendMessage() {
+  const sendMessage = useCallback(async () => {
     const content = input.trim();
     if (!content || isLoading) return;
 
@@ -73,7 +104,7 @@ export function ChatWidget() {
     } finally {
       setIsLoading(false);
     }
-  }
+  }, [input, isLoading, messages]);
 
   return (
     <div
@@ -85,6 +116,9 @@ export function ChatWidget() {
     >
       {isOpen && (
         <div
+          ref={panelRef}
+          role="dialog"
+          aria-label="Czat z asystentem AI firmy STALINK"
           className="flex h-[100dvh] w-full flex-col overflow-hidden border border-cyan-400/15 bg-[#070a17] shadow-2xl shadow-black/60 sm:mb-4 sm:h-[480px] sm:w-[380px] sm:rounded-3xl"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
@@ -92,21 +126,31 @@ export function ChatWidget() {
             className="flex items-center justify-between border-b border-cyan-400/15 bg-white/[0.03] px-5 py-4"
             style={{ paddingTop: "calc(env(safe-area-inset-top) + 1rem)" }}
           >
-            <p className="text-sm font-black uppercase tracking-[0.2em] text-white">
+            <h2
+              id="stalink-chat-title"
+              className="text-sm font-black uppercase tracking-[0.2em] text-white"
+            >
               Asystent <span className="text-cyan-400">STALINK</span>
-            </p>
+            </h2>
 
             <button
+              type="button"
               onClick={() => setIsOpen(false)}
               aria-label="Zamknij czat"
-              className="flex h-9 w-9 items-center justify-center text-slate-400 transition hover:text-white"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-slate-300 transition hover:text-white"
             >
-              <X size={22} />
+              <X size={22} aria-hidden="true" focusable="false" />
             </button>
           </div>
 
+          {/* WCAG 4.1.3 Komunikaty o stanie — nowe wiadomosci sa ogłaszane
+              przez czytnik ekranu. */}
           <div
             ref={scrollRef}
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions text"
+            aria-label="Historia rozmowy"
             className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
           >
             {messages.map((message, index) => (
@@ -118,52 +162,76 @@ export function ChatWidget() {
                     : "bg-white/[0.06] text-slate-200"
                 }`}
               >
+                <span className="sr-only">
+                  {message.role === "user" ? "Ty: " : "Asystent: "}
+                </span>
                 {message.content}
               </div>
             ))}
 
             {isLoading && (
-              <div className="max-w-[88%] rounded-2xl bg-white/[0.06] px-4 py-3 text-[15px] text-slate-400 sm:max-w-[85%] sm:text-sm">
+              <div
+                role="status"
+                className="max-w-[88%] rounded-2xl bg-white/[0.06] px-4 py-3 text-[15px] text-slate-300 sm:max-w-[85%] sm:text-sm"
+              >
                 Piszę odpowiedź...
               </div>
             )}
           </div>
 
           <div className="flex items-center gap-2 border-t border-cyan-400/15 p-3">
+            {/* WCAG 1.3.1 / 4.1.2 — pole ma etykiete, nie tylko placeholder. */}
+            <label htmlFor="stalink-chat-input" className="sr-only">
+              Treść wiadomości do asystenta
+            </label>
             <input
+              id="stalink-chat-input"
+              ref={inputRef}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  sendMessage();
+                  void sendMessage();
                 }
               }}
               placeholder="Napisz wiadomość..."
-              className="flex-1 rounded-full border border-cyan-400/15 bg-black/40 px-4 py-3 text-base text-white placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-400/50 sm:text-sm"
+              autoComplete="off"
+              className="flex-1 rounded-full border border-white/40 bg-black/40 px-4 py-3 text-base text-white placeholder:text-slate-400 focus:border-cyan-400 sm:text-sm"
             />
 
             <button
-              onClick={sendMessage}
+              type="button"
+              onClick={() => void sendMessage()}
               disabled={isLoading || !input.trim()}
-              aria-label="Wyślij"
+              aria-label="Wyślij wiadomość"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-cyan-500 text-[#05060f] transition hover:bg-cyan-400 disabled:opacity-40"
             >
-              <Send size={18} />
+              <Send size={18} aria-hidden="true" focusable="false" />
             </button>
           </div>
         </div>
       )}
 
-      {!isOpen && (
-        <button
-          onClick={() => setIsOpen(true)}
-          aria-label="Otwórz czat"
-          className="flex h-14 w-14 items-center justify-center rounded-full bg-cyan-500 text-[#05060f] shadow-[0_0_25px_rgba(34,211,238,0.5)] transition hover:bg-cyan-400"
-        >
-          <MessageCircle size={26} />
-        </button>
-      )}
+      {/* Przycisk zostaje w DOM takze przy otwartym panelu, zeby fokus mial
+          gdzie wrocic po zamknieciu (WCAG 2.4.3). Na malych ekranach panel
+          zajmuje caly ekran, wiec przycisk jest wtedy ukryty. */}
+      <button
+        type="button"
+        ref={triggerRef}
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        aria-label={isOpen ? "Zamknij czat" : "Otwórz czat z asystentem AI"}
+        className={`${
+          isOpen ? "hidden sm:flex" : "flex"
+        } h-14 w-14 items-center justify-center rounded-full bg-cyan-500 text-[#05060f] shadow-[0_0_25px_rgba(34,211,238,0.5)] transition hover:bg-cyan-400 sm:ml-auto`}
+      >
+        {isOpen ? (
+          <X size={26} aria-hidden="true" focusable="false" />
+        ) : (
+          <MessageCircle size={26} aria-hidden="true" focusable="false" />
+        )}
+      </button>
     </div>
   );
 }

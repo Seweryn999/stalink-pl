@@ -110,6 +110,7 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -119,28 +120,107 @@
   }
 
   /* Cała treść strony to materiał prezentacyjny — nie pokazuj kursora wpisywania
-     tekstu (I-beam) ani nie pozwalaj zaznaczać/klikać tekstu jak w polu. */
+     tekstu (I-beam). */
   body {
     cursor: default;
-    user-select: none;
   }
 
   /* Elementy interaktywne zachowują kursor wskaźnika. */
   a,
   button,
-  [role="button"] {
+  [role="button"],
+  [role="tab"] {
     cursor: pointer;
   }
 
-  /* Pola formularzy faktycznie służą do wpisywania tekstu — zostaw I-beam
-     i możliwość zaznaczania. */
+  /* Pola formularzy faktycznie służą do wpisywania tekstu — zostaw I-beam. */
   input,
   textarea,
   select,
   [contenteditable="true"] {
     cursor: auto;
-    user-select: text;
   }
+
+  /* WCAG 1.4.10 — długie słowa (adresy e-mail, hasła w H1) muszą się zawijać,
+     żeby przy 320 px nie powodowały przewijania w poziomie. */
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  li,
+  a,
+  span,
+  button {
+    overflow-wrap: break-word;
+  }
+}
+
+/* ============================================================
+   DOSTĘPNOŚĆ (WCAG 2.1 AA)
+   ============================================================ */
+
+/* 2.4.1 Bloki do pominięcia — link pomijania widoczny tylko przy fokusie. */
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 2000;
+  transform: translate(-50%, -120%);
+  padding: 12px 22px;
+  border: 2px solid #22d3ee;
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+  background: #05060c;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 0.2s ease;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translate(-50%, 0);
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* 2.4.7 Widoczny fokus — jeden, dobrze kontrastujący wskaźnik dla całej strony
+   (domyślny obrys linków był półprzezroczysty). */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Dodatkowa ciemna obwódka, żeby biały obrys był widoczny także na jasnych
+   (turkusowych) przyciskach. */
+a:focus-visible,
+button:focus-visible,
+[role="tab"]:focus-visible {
+  box-shadow: 0 0 0 6px rgba(5, 6, 12, 0.9);
+}
+
+/* Treść tylko dla czytników ekranu. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
 }
 
 /* ---- Space / spaceship accents ---- */
@@ -213,4 +293,180 @@
 
 .float-y {
   animation: float-y 6s ease-in-out infinite;
+}
+
+/* ============================================================
+   STRONA GŁÓWNA (#stalink-root) — reguły przeniesione z inline <style>,
+   bo element <style> w <body> jest niepoprawny w HTML (WCAG 4.1.1).
+   ============================================================ */
+
+#stalink-root {
+  scroll-behavior: smooth;
+}
+
+#stalink-root ::selection {
+  background: rgba(34, 211, 238, 0.25);
+  color: #fff;
+}
+
+#stalink-root [data-reveal] {
+  opacity: 0;
+  transform: translateY(34px);
+  will-change: opacity, transform;
+}
+
+#stalink-root [data-section] {
+  scroll-margin-top: 90px;
+}
+
+@keyframes stl-floaty {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-32px);
+  }
+}
+
+@keyframes stl-pulseDot {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes stl-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes stl-bobArrow {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateY(8px);
+    opacity: 1;
+  }
+}
+
+@keyframes stl-shimmer {
+  to {
+    background-position: 200% center;
+  }
+}
+
+/* 2.2.2 — pasek technologii zatrzymywany przyciskiem (data-paused). */
+#stalink-root .stl-marquee-track[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+@media (max-width: 760px) {
+  #stalink-root .stl-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+  #stalink-root .stl-grid-3 {
+    grid-template-columns: 1fr !important;
+  }
+  #stalink-root .stl-grid-4 {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  #stalink-root .stl-grid-6 {
+    grid-template-columns: 1fr !important;
+  }
+  #stalink-root .stl-span-3,
+  #stalink-root .stl-span-2 {
+    grid-column: auto !important;
+  }
+  /* 1.4.4 / 1.4.10 — poziome menu ustępuje miejsca menu mobilnemu
+     (przycisk .stl-nav-toggle poniżej), nie znika bez zamiennika. */
+  #stalink-root .stl-nav-links {
+    display: none !important;
+  }
+  #stalink-root .stl-sidedots {
+    display: none !important;
+  }
+  #stalink-root .stl-process-line {
+    display: none !important;
+  }
+}
+
+/* Przycisk menu mobilnego tylko tam, gdzie ukrywamy menu poziome. */
+#stalink-root .stl-nav-toggle {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  #stalink-root .stl-nav-toggle {
+    display: inline-flex;
+  }
+}
+
+/* 1.4.10 Dopasowanie do ekranu — przy 320–480 px zmniejszamy marginesy
+   i wewnętrzne odstępy, żeby treść nie wychodziła poza szerokość okna. */
+@media (max-width: 480px) {
+  #stalink-root .stl-section {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  #stalink-root .stl-pad-lg {
+    padding: 22px !important;
+  }
+  #stalink-root .stl-pad-xl {
+    padding: 24px !important;
+  }
+}
+
+/* 2.2.2 Pauza, zatrzymanie, ukrycie — pełne poszanowanie ustawienia
+   „ogranicz animacje” w systemie: żadnego ruchu w tle i w interfejsie. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .starfield::before,
+  .starfield::after,
+  .nebula-glow,
+  .float-y {
+    animation: none !important;
+  }
+
+  #stalink-root {
+    scroll-behavior: auto;
+  }
+
+  /* Elementy pojawiające się przy przewijaniu są od razu widoczne. */
+  #stalink-root [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  /* Pasek technologii zamiast przewijać się — zawija się i pokazuje
+     wszystkie nazwy naraz (bez zatrzymania w przypadkowym miejscu). */
+  #stalink-root .stl-marquee-track {
+    animation: none !important;
+    transform: none !important;
+    width: auto !important;
+    flex-wrap: wrap !important;
+    gap: 18px !important;
+  }
+
+  #stalink-root .stl-marquee-track > span[aria-hidden="true"] {
+    display: none !important;
+  }
 }
