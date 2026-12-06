@@ -2239,10 +2239,10 @@ export default function StalinkLanding() {
           {(
             [
               {
-                img: "/images/wojewodastudio.png",
+                img: "/images/wojewodastudio.webp",
                 imgAlt:
-                  "Zrzut ekranu strony Wojewoda Studio — ciemna strona główna salonu fryzjerskiego z dużym napisem z nazwą marki i przyciskiem rezerwacji wizyty.",
-                imgPosition: "center 35%",
+                  "Zrzut ekranu strony Wojewoda Studio — ciemna strona główna salonu fryzjerskiego w Łodzi z napisem „Krystian Wojewoda Hair Design”, menu nawigacyjnym oraz kafelkami z oceną 4,7/5 z 460 opinii Google, rokiem założenia 1996 i numerem telefonu.",
+                imgPosition: "left center",
                 title: "Wojewoda Studio",
                 badge: "Najnowsza realizacja",
                 desc: "Strona salonu fryzjerskiego Krystian Wojewoda Hair Design z Łodzi (Ogrody Geyera) — nowoczesny, ciemny design podkreślający charakter marki, pełna responsywność, optymalizacja SEO i szybkie umawianie wizyt.",
@@ -2486,12 +2486,17 @@ export default function StalinkLanding() {
             margin: "0 auto",
             position: "relative",
             display: "grid",
-            gridTemplateColumns: ".85fr 1.15fr",
+            // Wezsza kolumna ze zdjeciem - zdjecie jest mniejsze,
+            // a tekst obok dostaje wiecej miejsca.
+            gridTemplateColumns: ".68fr 1.32fr",
             gap: 60,
             alignItems: "center",
           }}
         >
-          <div data-reveal="0" style={{ position: "relative" }}>
+          <div
+            data-reveal="0"
+            style={{ position: "relative", maxWidth: 360, width: "100%" }}
+          >
             <div
               aria-hidden="true"
               style={{
